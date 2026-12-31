@@ -1,0 +1,11 @@
+build*/
+managed_components/
+sdkconfig
+sdkconfig.old
+preview/
+release/
+web/
+.DS_Store
+._*
+__pycache__/
+*.pyc
