@@ -11,7 +11,7 @@ typedef struct {
     bool charging;
     p_sensor_status_t sensor;
     uint8_t pressed; /* top, middle, bottom = bits 0, 1, 2 */
-    bool installing, install_error, paused;
+    bool installing, install_error, paused, standard_hw;
 } pad_ui_state_t;
 
 void pad_ui_init(void);

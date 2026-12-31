@@ -127,6 +127,16 @@ static void read_keys(uint64_t now,bool changed_session) {
         send_packet(controller_key(&ctl,edge.key,edge.down,now));
 }
 
+/* Only the Motion board carries a QMI8658A. Short retries keep a slow bus
+ * power-up from misclassifying a Motion device as a standard Passport. */
+static bool motion_board(void) {
+    for (unsigned attempt=0; attempt<3; attempt++) {
+        if (bsp_qmi8658a_present()) return true;
+        vTaskDelay(pdMS_TO_TICKS(30));
+    }
+    return false;
+}
+
 void app_main(void) {
     load_calibration();
     bool returning=p_installer_returned()!=0;
@@ -137,6 +147,9 @@ void app_main(void) {
     bsp_display_backlight(0);
     ESP_ERROR_CHECK(bsp_button_init(button,NULL));
     diagnostics_boot(!returning && esp_sleep_get_wakeup_cause()==ESP_SLEEP_WAKEUP_UNDEFINED);
+    bool motion_hw=motion_board();
+    ui.standard_hw=!motion_hw;
+    ui.sensor=motion_hw?P_SENSOR_STARTING:P_SENSOR_MISSING;
     ESP_ERROR_CHECK(pad_screen_init());
     p_battery_init(&gauge,now_ms());
     ui.battery=-1;
@@ -157,27 +170,33 @@ void app_main(void) {
             xSemaphoreGive(gauge_lock);
         }
         uint64_t tick=now_ms();
-        if (!started && tick>=try_at) {
-            started=p_pad_ble_start();
-            try_at=tick+2000;
-            radio_deadline=tick+6000;
+        if (!ui.standard_hw) {
+            if (!started && tick>=try_at) {
+                started=p_pad_ble_start();
+                try_at=tick+2000;
+                radio_deadline=tick+6000;
+            }
+            if (!ctl.paused) pad_radio_tick(power>=POWER_DARK,ui.battery,ui.charging);
         }
-        if (!ctl.paused) pad_radio_tick(power>=POWER_DARK,ui.battery,ui.charging);
-        p_imu_report_t imu=p_imu_poll(power>=POWER_DARK?IMU_OFF:IMU_PAD);
+        p_imu_report_t imu=ui.standard_hw?(p_imu_report_t){.status=P_SENSOR_MISSING}
+                                         :p_imu_poll(power>=POWER_DARK?IMU_OFF:IMU_PAD);
         uint64_t now=now_ms();
         ui.sensor=imu.status;
         ui.pad_calibrated=imu.calibrated;
         ui.pad_axes_valid=imu.drive.axes_valid;
         ui.pad_roll=imu.drive.roll;
         ui.pad_pitch=imu.drive.pitch;
-        if (started && !p_ble_host_ready() && now>=radio_deadline) {
-            if (!p_pad_ble_stop()) esp_restart();
-            started=false;
-            try_at=now+1500;
+        if (!ui.standard_hw) {
+            bool radio_ok=p_ble_host_ready() || p_ble_host_connected();
+            if (started && !radio_ok && now>=radio_deadline) {
+                if (!p_pad_ble_stop()) esp_restart();
+                started=false;
+                try_at=now+1500;
+            }
+            if (radio_ok) radio_deadline=now+6000;
+            p_pad_ble_poll((uint32_t)now,imu.status==P_SENSOR_READY,imu.calibrated,&ui.pad);
+            ui.pad.failed|=!started;
         }
-        if (p_ble_host_ready()) radio_deadline=now+6000;
-        p_pad_ble_poll((uint32_t)now,imu.status==P_SENSOR_READY,imu.calibrated,&ui.pad);
-        ui.pad.failed|=!started;
         bool changed=ctl.generation!=ui.pad.generation || ctl.linked!=ui.pad.linked;
         controller_sync(&ctl,&ui.pad,now);
         read_keys(now,changed);
@@ -198,11 +217,13 @@ void app_main(void) {
             ui.install_error=true;
             error_until=now_ms()+3000;
         }
-        if (ui.pad.linked && ui.pad.slot && ui.pad.mode==PAD_COURT &&
-            imu.calibrated && imu.stroke.length && (int32_t)(imu.stroke_ms-ui.pad.claimed_at)>=0 &&
-            (uint32_t)now-imu.stroke_ms<250)
-            send_packet(imu.stroke);
-        send_packet(controller_sample(&ctl,&ui.pad,&imu.drive,now));
+        if (!ui.standard_hw) {
+            if (ui.pad.linked && ui.pad.slot && ui.pad.mode==PAD_COURT &&
+                imu.calibrated && imu.stroke.length && (int32_t)(imu.stroke_ms-ui.pad.claimed_at)>=0 &&
+                (uint32_t)now-imu.stroke_ms<250)
+                send_packet(imu.stroke);
+            send_packet(controller_sample(&ctl,&ui.pad,&imu.drive,now));
+        }
         ctrl_power_t before=power;
         power=controller_power(&ctl,now);
         if (power==POWER_SLEEP) {

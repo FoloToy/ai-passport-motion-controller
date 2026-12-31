@@ -48,7 +48,11 @@ int main(int argc,char **argv){
     draw("install-hold",2900);
     m.pad_exit_hint=false;m.installing=true;draw("install",4300);
     m.installing=false;m.install_error=true;draw("error",5000);
-    m.install_error=false;m.sensor=P_SENSOR_MISSING;draw("sensor",5500);
+    m.install_error=false;m.standard_hw=true;draw("standard",5250);
+    memcpy(saved,frame,sizeof saved);
+    m.pad_exit_hint=true;m.pad_hold_since=5300;draw(NULL,5400);
+    assert(memcmp(frame,saved,sizeof frame)); /* Installer hold still works on non-Motion hw. */
+    m.pad_exit_hint=false;m.standard_hw=false;m.sensor=P_SENSOR_MISSING;draw("sensor",5500);
     m.sensor=P_SENSOR_READY;m.pad.failed=true;draw("radio",6000);
     m.pad.failed=false;m.pad.linked=true;m.battery=100;m.charging=true;draw("linked",7000);
     memcpy(saved,frame,sizeof saved);

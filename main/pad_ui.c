@@ -179,6 +179,15 @@ static void home(const pad_ui_state_t *m) {
     uint16_t accent=linked?MINT:CYAN;
     heading(m);
     illustration(linked);
+    if(!m->installing && !m->install_error && m->standard_hw){
+        center(168,T("仅 Motion 版可用","Motion Only"),TITLE,AMBER);
+        box(19,190,202,68,AMBER,11);
+        box(20,191,200,66,BG,10);
+        label(26,211,188,T("未检测到体感传感器","No motion sensor"),BODY16,INK,1);
+        label(26,237,188,T("请通过无线安装切换固件","Use installer to switch"),BODY16,BODY,1);
+        footer(false);
+        return;
+    }
     const char *name=v->name[0]?v->name:"Passport";
     const char *status=linked?T("已连接网页","Browser connected"):T("等待网页蓝牙连接","Waiting for browser");
     const char *a=linked?T("上键 / 中键切换游戏","Top / middle to browse"):T("在网页点击「连接手柄」","Click Connect controller");
